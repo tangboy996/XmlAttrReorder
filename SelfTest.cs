@@ -93,6 +93,25 @@ namespace XmlAttrReorder
                 "<ITEM desc=\"d\" value=\"v\" id=\"5\"/>",
                 "<ITEM id=\"5\" value=\"v\" desc=\"d\"/>", multiTemplate);
 
+            // 用例13~14：源文件里注释内的标签也按规则重排（拼名规则与模板侧一致）
+            // 模板里的注释 ITEM 被 ParseTemplate 记录为 --<ITEM 拼名标签，重排时注释内标签用同名规则查表
+            const string reorderCommentTemplate =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+                "<R>\n" +
+                "  <!--<ITEM id=\"1\" value=\"v\" path=\"p\" desc=\"d\"/>-->\n" +
+                "  <ITEM id=\"2\" value=\"v\" desc=\"d\"/>\n" +
+                "</R>\n";
+
+            // 用例13：注释内乱序 ITEM → 按 --<ITEM 规则重排，注释外壳原样
+            Check(log, ref pass, ref fail, "重排注释：内部乱序ITEM按规则重排",
+                "<R><!--<ITEM path=\"p\" desc=\"d\" id=\"2\" value=\"v\"/>--></R>",
+                "<R><!--<ITEM id=\"2\" value=\"v\" path=\"p\" desc=\"d\"/>--></R>", reorderCommentTemplate);
+
+            // 用例14：纯文字注释原样，注释后的正常标签照常重排
+            Check(log, ref pass, ref fail, "重排注释：纯文字注释原样",
+                "<R><!-- DJKQ6100--><ITEM desc=\"d\" value=\"v\" id=\"5\"/></R>",
+                "<R><!-- DJKQ6100--><ITEM id=\"5\" value=\"v\" desc=\"d\"/></R>", reorderCommentTemplate);
+
             log.AppendLine();
             log.AppendLine("结果：通过 " + pass + "，失败 " + fail);
 

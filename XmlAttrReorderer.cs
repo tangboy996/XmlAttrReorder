@@ -112,6 +112,55 @@ namespace XmlAttrReorder
             order.Insert(at, name);
         }
 
+        private static bool IsCommentStart(string s, int i)
+        {
+            return i + 3 < s.Length && s[i + 1] == '!' && s[i + 2] == '-' && s[i + 3] == '-';
+        }
+
+        /// <summary>
+        /// 重排一条注释（[regionStart, regionEnd)）内部的标签：
+        /// 注释里紧跟 &lt;!-- 的标签按模板侧同样的拼名规则记录（如 --&lt;ITEM），
+        /// 用该名字查模板规则，命中则重排属性（空白槽位逻辑不变），未命中原样保留。
+        /// </summary>
+        private static void ReorderCommentRegion(StringBuilder sb, string src, int regionStart, int regionEnd,
+                                                 Dictionary<string, List<string>> template, Result result,
+                                                 ref int lastCopy)
+        {
+            int i = regionStart;
+            while (i < regionEnd)
+            {
+                if (src[i] != '<') { i++; continue; }
+
+                int tagEnd = FindTagEnd(src, i);
+                if (tagEnd < 0 || tagEnd >= regionEnd)
+                    break;   // 注释内剩余部分没有完整标签：原样保留
+
+                StartTag tag = ParseStartTag(src, i, tagEnd);
+                if (tag != null && tag.Name.Length > 0 && tag.Attrs.Count > 0
+                    && template.ContainsKey(tag.Name))
+                {
+                    result.TagsScanned++;
+
+                    if (lastCopy < i) sb.Append(src, lastCopy, i - lastCopy);
+
+                    List<string> order = template[tag.Name];
+                    List<Attr> reordered = ApplyOrder(tag.Attrs, order);
+                    if (!SameOrder(tag.Attrs, reordered))
+                    {
+                        result.TagsReordered++;
+                        AppendTag(sb, src, tag, reordered);
+                    }
+                    else
+                    {
+                        sb.Append(src, i, tagEnd - i + 1);
+                    }
+                    lastCopy = tagEnd + 1;
+                }
+
+                i = tagEnd + 1;
+            }
+        }
+
         /// <summary>把 sourceText 的属性按 template 顺序重排。</summary>
         public static Result Reorder(string sourceText, Dictionary<string, List<string>> template)
         {
@@ -124,9 +173,19 @@ namespace XmlAttrReorder
             {
                 if (sourceText[i] != '<') { i++; continue; }
 
-                // 注释 / CDATA / 处理指令 / DOCTYPE / 结束标签：整体原样跳过
+                // CDATA / 处理指令 / DOCTYPE / 结束标签：整体原样跳过；
+                // 注释（<!-- -->）：内部标签照样按模板规则重排（拼名规则与模板侧一致）
                 if (IsSpecialConstruct(sourceText, i))
                 {
+                    if (IsCommentStart(sourceText, i))
+                    {
+                        int close = sourceText.IndexOf("-->", i + 4, StringComparison.Ordinal);
+                        int regionEnd = close >= 0 ? close + 3 : sourceText.Length;
+                        ReorderCommentRegion(sb, sourceText, i, regionEnd, template, result, ref lastCopy);
+                        i = regionEnd;
+                        continue;
+                    }
+
                     int specEnd = FindSpecialEnd(sourceText, i);
                     if (specEnd < 0) break;
                     i = specEnd + 1;
