@@ -25,10 +25,17 @@ namespace XmlAttrReorder
             public List<string> Warnings = new List<string>();
         }
 
-        /// <summary>从模板 XML 文本中提取"标签名 → 属性顺序列表"。</summary>
+        /// <summary>
+        /// 从模板 XML 文本中提取"标签名 → 属性顺序列表"。
+        /// 同名标签出现多种属性形态（如 commpara 的 ITEM：id/value/desc、id/value/doName/desc、
+        /// id/value/ld/ln/desc、chnl/id/prompt/val 等）时合并为一个统一顺序：
+        /// 骨架取首次出现的顺序；后续形态的新属性中，ld/ln/doName 固定插到 desc 之前
+        /// （相互按 ld→ln→doName），其余按首次出现先后追加到尾部。
+        /// </summary>
         public static Dictionary<string, List<string>> ParseTemplate(string templateText)
         {
             var map = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            var seen = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
             int i = 0;
             while (i < templateText.Length)
             {
@@ -39,17 +46,70 @@ namespace XmlAttrReorder
                 StartTag tag = ParseStartTag(templateText, i, end);
                 if (tag != null && tag.Name.Length > 0 && tag.Attrs.Count > 0)
                 {
-                    // 同名标签在模板中出现多次：以第一次出现的顺序为准
-                    if (!map.ContainsKey(tag.Name))
+                    HashSet<string> tagSeen;
+                    if (!map.TryGetValue(tag.Name, out List<string> order))
                     {
-                        var order = new List<string>();
-                        foreach (Attr a in tag.Attrs) order.Add(a.Name);
+                        // 首次出现：骨架
+                        order = new List<string>();
+                        tagSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                         map[tag.Name] = order;
+                        seen[tag.Name] = tagSeen;
+                        foreach (Attr a in tag.Attrs)
+                        {
+                            order.Add(a.Name);
+                            tagSeen.Add(LocalName(a.Name));
+                        }
+                    }
+                    else
+                    {
+                        // 后续形态：新属性合并
+                        tagSeen = seen[tag.Name];
+                        foreach (Attr a in tag.Attrs)
+                        {
+                            string localName = LocalName(a.Name);
+                            if (tagSeen.Contains(localName)) continue;
+                            tagSeen.Add(localName);
+                            int prio = PinnedPriority(localName);
+                            if (prio >= 0)
+                                InsertPinned(order, localName, prio);   // ld/ln/doName 固定到 desc 前
+                            else
+                                order.Add(a.Name);                      // 其它追加尾部
+                        }
                     }
                 }
                 i = end + 1;
             }
             return map;
+        }
+
+        /// <summary>ld/ln/doName 的固定优先序：同时存在时按 ld→ln→doName；其它属性返回 -1。</summary>
+        private static int PinnedPriority(string localName)
+        {
+            if (string.Equals(localName, "ld", StringComparison.OrdinalIgnoreCase)) return 0;
+            if (string.Equals(localName, "ln", StringComparison.OrdinalIgnoreCase)) return 1;
+            if (string.Equals(localName, "doName", StringComparison.OrdinalIgnoreCase)) return 2;
+            return -1;
+        }
+
+        /// <summary>
+        /// 把锚定属性插到首个 desc 之前，且保持锚定组内按固定优先序升序
+        /// （无论出现先后，组内顺序恒为 ld→ln→doName）；顺序表里没有 desc 时追加尾部。
+        /// </summary>
+        private static void InsertPinned(List<string> order, string name, int prio)
+        {
+            int descIdx = -1;
+            for (int k = 0; k < order.Count; k++)
+                if (string.Equals(LocalName(order[k]), "desc", StringComparison.OrdinalIgnoreCase))
+                { descIdx = k; break; }
+            if (descIdx < 0) { order.Add(name); return; }
+
+            int at = descIdx;
+            for (int k = 0; k < descIdx; k++)
+            {
+                int p = PinnedPriority(LocalName(order[k]));
+                if (p >= prio) { at = k; break; }
+            }
+            order.Insert(at, name);
         }
 
         /// <summary>把 sourceText 的属性按 template 顺序重排。</summary>

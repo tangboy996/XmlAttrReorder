@@ -67,6 +67,32 @@ namespace XmlAttrReorder
                 "<Device ns:id=\"z\" ns:name=\"x\" type=\"y\" enabled=\"1\"/>",
                 "<Device ns:name=\"x\" type=\"y\" ns:id=\"z\" enabled=\"1\"/>", template);
 
+            // 用例10~12：多形态同名标签合并（commpara ITEM 场景）
+            // 骨架取首次出现（id,value,path,desc）；ld/ln/doName 固定插到 desc 前、相互按 ld→ln→doName；
+            // 其它新属性追加尾部
+            const string multiTemplate =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+                "<R>\n" +
+                "  <ITEM id=\"1\" value=\"v\" path=\"p\" desc=\"d\"/>\n" +
+                "  <ITEM id=\"2\" value=\"v\" ld=\"L\" ln=\"N\" desc=\"d\"/>\n" +
+                "  <ITEM id=\"3\" value=\"v\" doName=\"D\" desc=\"d\"/>\n" +
+                "</R>\n";
+
+            // 用例10：ld/ln/doName 三者同现且源里乱序 → 按固定序插到 desc 前
+            Check(log, ref pass, ref fail, "多形态合并：ld/ln/doName 固定序",
+                "<ITEM id=\"5\" doName=\"D\" ln=\"N\" ld=\"L\" desc=\"d\"/>",
+                "<ITEM id=\"5\" ld=\"L\" ln=\"N\" doName=\"D\" desc=\"d\"/>", multiTemplate);
+
+            // 用例11：模板未出现的新属性（chnl/prompt/val）保持原相对顺序放尾部
+            Check(log, ref pass, ref fail, "多形态合并：未列出属性追加尾部",
+                "<ITEM chnl=\"c\" prompt=\"p\" val=\"x\" id=\"5\"/>",
+                "<ITEM id=\"5\" chnl=\"c\" prompt=\"p\" val=\"x\"/>", multiTemplate);
+
+            // 用例12：骨架形态（普通点）行为不变
+            Check(log, ref pass, ref fail, "多形态合并：骨架形态不变",
+                "<ITEM desc=\"d\" value=\"v\" id=\"5\"/>",
+                "<ITEM id=\"5\" value=\"v\" desc=\"d\"/>", multiTemplate);
+
             log.AppendLine();
             log.AppendLine("结果：通过 " + pass + "，失败 " + fail);
 
