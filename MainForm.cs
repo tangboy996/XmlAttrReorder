@@ -42,6 +42,9 @@ namespace XmlAttrReorder
             MinimumSize = new Size(880, 660);
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Microsoft YaHei UI", 9f);
+            // 标题栏/任务栏图标统一取 exe 内嵌图标（app.ico = 系统应用程序图标）
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+            catch (Exception) { }
             BuildUi();
         }
 
